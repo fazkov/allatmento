@@ -1516,9 +1516,9 @@ def render_shelter_dog_management(account):
 
                 if request_row is None:
                     st.warning("A menhelyi fiók nem található.")
-                elif st.button("⭐ Előfizetés a Menhely Plusz csomagra", key="request_plus"):
+                elif st.button("⭐ Menhelyi Plusz aktiválása – 2990 Ft / 30 nap", key="request_plus"):
                     checkout_session = stripe.checkout.Session.create(
-                        mode="subscription",
+                       mode="payment",
                         line_items=[
                             {
                                 "price": STRIPE_PRICE_ID,
@@ -1527,9 +1527,7 @@ def render_shelter_dog_management(account):
                         ],
                         client_reference_id=str(account_id),
                         metadata={"account_id": str(account_id)},
-                        subscription_data={
-                            "metadata": {"account_id": str(account_id)}
-                        },
+                        
                         success_url="https://allatmento-teszt.streamlit.app/?payment=success&session_id={CHECKOUT_SESSION_ID}",
                         cancel_url="https://allatmento-teszt.streamlit.app/?payment=cancel"
                     )
