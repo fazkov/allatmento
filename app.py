@@ -6,6 +6,7 @@ import hmac
 import hashlib
 import os
 import re
+import stripe
 from contextlib import contextmanager
 
 from datetime import datetime, timezone
@@ -23,7 +24,9 @@ st.set_page_config(
 
 MAX_IMAGE_SIZE = 5 * 1024 * 1024
 
-
+# STRIPE FIZETÉSI BEÁLLÍTÁSOK
+stripe.api_key = st.secrets.get("STRIPE_SECRET_KEY")
+STRIPE_PRICE_ID = st.secrets.get("STRIPE_PRICE_ID")
 # =====================================================
 # 2. ADATBÁZIS KAPCSOLAT
 # =====================================================
@@ -249,7 +252,8 @@ def get_all_dogs():
          AND s.plus_expires_at > NOW()
         THEN TRUE
         ELSE FALSE
-    END AS is_plus
+    END AS is_plus,
+d.is_featured
 FROM dogs AS d
 LEFT JOIN shelter_accounts AS s
     ON d.shelter_account_id = s.id
@@ -275,7 +279,8 @@ ORDER BY d.id DESC
                 "shelter_name": d[7] or "Nincs megadva",
                 "shelter_contact": d[8] or "Nincs megadva",
                "image_data": d[9],
-               "is_plus": bool(d[10])
+               "is_plus": bool(d[10]),
+               "is_featured": bool(d[11]) and bool(d[10])
             })
         return dogs
 # =====================================================
@@ -378,9 +383,14 @@ def find_matches(
             matches.append((score, dog))
 
     matches.sort(
-        key=lambda item: item[0],
+        key=lambda item: (
+            item[0],
+            item[1].get("is_featured", False),
+            item[1].get("is_plus", False)
+        ),
         reverse=True
     )
+ 
 
     return matches
 
@@ -392,8 +402,10 @@ def find_matches(
 def render_dog_card(dog, score):
 
     with st.container(border=True):
-        if dog.get("is_plus", False):
-            st.success("⭐ Kiemelt kutyus – Menhely Plusz")
+        if dog.get("is_featured", False):
+            st.warning("⭐ KIEMELT GAZDIKERESŐ")
+        elif dog.get("is_plus", False):
+            st.caption("⭐ Menhely Plusz")
         col1, col2 = st.columns((1, 2))
 
         with col1:
@@ -1059,7 +1071,6 @@ def init_shelter_accounts():
             """)
 
 
-
 def init_shelter_dog_ownership():
     """Existing dogs stay unassigned (NULL); only new shelter uploads get an owner."""
     with database_connection() as conn:
@@ -1080,20 +1091,9 @@ def get_approved_shelter(account_id):
     if not isinstance(account_id, int) or isinstance(account_id, bool):
         return None
 
+    expire_shelter_plus()
     with database_connection() as conn:
         with conn.cursor() as cursor:
-            cursor.execute("""
-                UPDATE shelter_accounts
-                SET plan = 'free',
-                    plus_expires_at = NULL
-                WHERE id = %s
-                  AND plan = 'plus'
-                  AND plus_expires_at IS NOT NULL
-                  AND plus_expires_at <= NOW()
-            """, (account_id,))
-
-            conn.commit()
-
             cursor.execute("""
                 SELECT id, shelter_name,
                        COALESCE(NULLIF(phone, ''), email),
@@ -1176,7 +1176,45 @@ def delete_shelter_dog(account_id, dog_id):
             """, (dog_id, account_id, account_id))
             return cursor.rowcount == 1
 
+def set_shelter_dog_featured(account_id, dog_id, featured):
+    with database_connection() as conn:
+        with conn.cursor() as cursor:
+            cursor.execute("""
+                SELECT status, plan,
+                       plus_expires_at > NOW()
+                FROM shelter_accounts
+                WHERE id = %s
+                FOR UPDATE
+            """, (account_id,))
 
+            account = cursor.fetchone()
+
+            if not account or account[0] != 'approved':
+                return False
+
+            if featured:
+                if account[1] != 'plus' or not account[2]:
+                    return False
+
+                cursor.execute("""
+                    SELECT COUNT(*)
+                    FROM dogs
+                    WHERE shelter_account_id = %s
+                    AND is_featured = TRUE
+                    AND id <> %s
+                """, (account_id, dog_id))
+
+                if cursor.fetchone()[0] >= 5:
+                    return False
+
+            cursor.execute("""
+                UPDATE dogs
+                SET is_featured = %s
+                WHERE id = %s
+                AND shelter_account_id = %s
+            """, (featured, dog_id, account_id))
+
+            return cursor.rowcount == 1
 def hash_shelter_password(password):
     salt = os.urandom(16)
     iterations = 600000
@@ -1264,7 +1302,6 @@ def render_shelter_registration():
             except Exception:
                 st.error('A regisztráció most nem sikerült. Kérjük, próbáld újra később.')
 
-
 def render_shelter_login():
     st.header('🔑 Menhelyi belépés')
     account_id = st.session_state.get('shelter_account_id')
@@ -1278,6 +1315,10 @@ def render_shelter_login():
             st.session_state.shelter_account_id = None
             st.warning('A menhelyi fiók már nem aktív. Jelentkezz be újra.')
             return
+        if st.query_params.get("payment") == "success":
+            st.info("Visszatértél a fizetési oldalról. A jóváírást a Stripe értesítése alapján ellenőrizzük. Ha szükséges, frissítsd az oldalt.")
+        elif st.query_params.get("payment") == "cancel":
+            st.info("A fizetési folyamat megszakadt.")
         st.success(f'Sikeres menhelyi bejelentkezés: {account[1]}')
         if st.button('Menhelyi kijelentkezés'):
             st.session_state.shelter_account_id = None
@@ -1355,6 +1396,65 @@ def render_shelter_dog_management(account):
         )
     else:
         st.info("🐾 Jelenlegi csomag: Ingyenes")
+
+        with st.expander("⭐ Ismerd meg a Menhely Plusz csomagot!"):
+            st.markdown("### A Menhely Plusz előnyei")
+            st.markdown("""
+            - ⭐ 5 kutya kiemelése
+            - 🔝 Előresorolás a keresőben
+            - 📊 Bővített menhelyi statisztika
+            - 🎯 Szabad kiemelések számlálója
+            """)
+            st.info("Segíts, hogy kutyáid hamarabb gazdira találjanak!")
+
+            st.caption("Egyszeri fizetés, automatikus terhelés nélkül.")
+            if st.button("⭐ Menhelyi Plusz aktiválása – 2990 Ft / 30 nap", key="request_plus"):
+                try:
+                    if not stripe.api_key or not stripe.api_key.startswith(("sk_live_", "rk_live_")) or not STRIPE_PRICE_ID:
+                        raise ValueError("Missing live configuration")
+                    price = stripe.Price.retrieve(STRIPE_PRICE_ID)
+                    if not price.livemode or not price.active or price.type != "one_time" or price.currency != "huf" or price.unit_amount != 299000:
+                        raise ValueError("Invalid live price")
+                    checkout_session = stripe.checkout.Session.create(
+                        mode="payment",
+                        line_items=[{"price": STRIPE_PRICE_ID, "quantity": 1}],
+                        client_reference_id=str(account_id),
+                        metadata={"account_id": str(account_id)},
+                        adaptive_pricing={"enabled": False},
+                        success_url="https://allatmento-77wztnqbygzmz6jyg96syr.streamlit.app/?payment=success&session_id={CHECKOUT_SESSION_ID}",
+                        cancel_url="https://allatmento-77wztnqbygzmz6jyg96syr.streamlit.app/?payment=cancel"
+                    )
+                    st.link_button("💳 Tovább a biztonságos fizetéshez", checkout_session.url)
+                except Exception:
+                    st.error("A fizetés jelenleg nem indítható. Kérjük, próbáld újra később.")
+    st.subheader("📊 Menhelyi statisztika")
+
+    try:
+        with database_connection() as conn:
+            with conn.cursor() as cursor:
+                cursor.execute("""
+                    SELECT COUNT(*),
+                           COUNT(*) FILTER (WHERE is_featured = TRUE)
+                    FROM dogs
+                    WHERE shelter_account_id = %s
+                """, (account_id,))
+
+                total_dogs, featured_dogs = cursor.fetchone()
+
+        if plus_active:
+            stat1, stat2, stat3 = st.columns(3)
+
+            stat1.metric("🐕 Feltöltött kutyák", total_dogs)
+            stat2.metric("⭐ Kiemelt kutyák", f"{featured_dogs} / 5")
+            stat3.metric("🎯 Szabad kiemelések", max(0, 5 - featured_dogs))
+        else:
+            st.metric("🐕 Feltöltött kutyák", total_dogs)
+            st.caption("További statisztikák a Menhely Plusz csomagban.")
+
+    except Exception:
+        st.warning("A statisztika jelenleg nem érhető el.")
+
+    st.divider()
     st.subheader('🐾 Saját kutyáim')
     st.caption('Csak az ehhez a menhelyi fiókhoz tartozó kutyák jelennek meg itt. '
                'A korábban feltöltött, fiókhoz nem rendelt kutyák változatlanok maradnak.')
@@ -1436,7 +1536,58 @@ def render_shelter_dog_management(account):
                             st.error('A kutya nem található a saját fiókodban, vagy nincs jogosultságod.')
                     except Exception as exc:
                         st.error('A módosítás nem sikerült.')
+            st.markdown("**⭐ Kiemelt gazdikereső**")
 
+            if not plus_active:
+                st.button(
+                    "🔒 Kutya kiemelése",
+                    key=f"featured_locked_{dog_id}",
+                    disabled=True
+                )
+                st.caption(
+                    "Ez a funkció a Menhely Plusz csomagban érhető el."
+                )
+            else:
+                try:
+                    with database_connection() as conn:
+                        with conn.cursor() as cursor:
+                            cursor.execute("""
+                                SELECT is_featured
+                                FROM dogs
+                                WHERE id = %s
+                                AND shelter_account_id = %s
+                            """, (dog_id, account_id))
+                            result = cursor.fetchone()
+
+                    if result is not None:
+                        featured = bool(result[0])
+
+                        if featured:
+                            st.success("⭐ Kiemelt kutya")
+
+                        label = (
+                            "Kiemelés megszüntetése"
+                            if featured
+                            else "⭐ Kutya kiemelése"
+                        )
+
+                        if st.button(
+                            label,
+                            key=f"featured_toggle_{dog_id}"
+                        ):
+                            if set_shelter_dog_featured(
+                                account_id, dog_id, not featured
+                            ):
+                                st.rerun()
+                            else:
+                                st.warning(
+                                    "A kiemelés nem módosítható. "
+                                    "Maximum 5 kiemelt kutya engedélyezett, "
+                                    "aktív Plusz előfizetéssel."
+                                )
+
+                except Exception:
+                    st.error("A kiemelés kezelése nem sikerült.")
             confirm = st.checkbox('Biztosan törölni szeretném ezt a kutyát',
                                   key=f'shelter_confirm_delete_{dog_id}')
             if st.button('🗑️ Saját kutya törlése', key=f'shelter_delete_{dog_id}',
@@ -1525,7 +1676,8 @@ def render_shelter_plus_admin():
         with database_connection() as conn:
             with conn.cursor() as cursor:
                 cursor.execute("""
-                    SELECT id, shelter_name, email, plan, plus_expires_at
+                    SELECT id, shelter_name, email, plan, plus_expires_at,
+       plus_requested, plus_requested_at
                     FROM shelter_accounts
                     WHERE status = 'approved'
                     ORDER BY shelter_name
@@ -1539,7 +1691,7 @@ def render_shelter_plus_admin():
         st.info("Jelenleg nincs jóváhagyott menhely.")
         return
 
-    for account_id, name, email, plan, expires_at in shelters:
+    for account_id, name, email, plan, expires_at, plus_requested, plus_requested_at in shelters:
         with st.container(border=True):
             st.write(f"**{name}**")
             st.caption(f"📧 E-mail: {email}")
@@ -1553,7 +1705,12 @@ def render_shelter_plus_admin():
                 st.success(f"Plusz aktív eddig: {expires_at:%Y-%m-%d}")
             else:
                 st.info("Ingyenes csomag")
-
+            if plus_requested:
+                st.warning("⏳ Plusz igénylés jóváhagyásra vár!")
+                if plus_requested_at:
+                    st.caption(
+                        f"Igénylés dátuma: {plus_requested_at:%Y.%m.%d.}"
+                    )
             if st.button(
                 "⭐ 30 napos Plusz aktiválása",
                 key=f"activate_plus_{account_id}"
@@ -1564,8 +1721,10 @@ def render_shelter_plus_admin():
                             cursor.execute("""
                                 UPDATE shelter_accounts
                                 SET plan = 'plus',
-                                    plus_expires_at =
-                                        NOW() + INTERVAL '30 days'
+    plus_expires_at =
+        NOW() + INTERVAL '30 days',
+    plus_requested = FALSE,
+    plus_requested_at = NULL
                                 WHERE id = %s
                                   AND status = 'approved'
                             """, (account_id,))
@@ -1573,16 +1732,41 @@ def render_shelter_plus_admin():
                     st.rerun()
                 except Exception:
                     st.error("Az aktiválás nem sikerült.")
-
+            if plus_requested:
+                if st.button(
+                    "❌ Plusz igénylés elutasítása",
+                    key=f"reject_plus_{account_id}"
+                ):
+                    try:
+                        with database_connection() as conn:
+                            with conn.cursor() as cursor:
+                                cursor.execute("""
+                                    UPDATE shelter_accounts
+                                    SET plus_requested = FALSE,
+                                        plus_requested_at = NULL
+                                    WHERE id = %s
+                                    AND status = 'approved'
+                                    AND plus_requested = TRUE
+                                """, (account_id,))
+                            conn.commit()
+                        st.rerun()
+                    except Exception:
+                        st.error("Az elutasítás nem sikerült.")
 def expire_shelter_plus():
     with database_connection() as conn:
         with conn.cursor() as cursor:
             cursor.execute("""
-                UPDATE shelter_accounts
-                SET plan = 'free'
-                WHERE plan = 'plus'
-                  AND plus_expires_at IS NOT NULL
-                  AND plus_expires_at <= NOW()
+                WITH expired AS (
+                    UPDATE shelter_accounts
+                    SET plan = 'free'
+                    WHERE plan = 'plus'
+                      AND plus_expires_at IS NOT NULL
+                      AND plus_expires_at <= NOW()
+                    RETURNING id
+                )
+                UPDATE dogs SET is_featured = FALSE
+                WHERE is_featured = TRUE
+                  AND shelter_account_id IN (SELECT id FROM expired)
             """)
 
 # =====================================================
@@ -1590,7 +1774,6 @@ def expire_shelter_plus():
 # =====================================================
 
 def main():
-    expire_shelter_plus()
     if "demo_dogs" not in st.session_state:
         st.session_state.demo_dogs = []
 
