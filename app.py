@@ -25,15 +25,15 @@ st.set_page_config(
 MAX_IMAGE_SIZE = 5 * 1024 * 1024
 
 # STRIPE FIZETÉSI BEÁLLÍTÁSOK
-stripe.api_key = st.secrets.get("STRIPE_SECRET_KEY")
-STRIPE_PRICE_ID = st.secrets.get("STRIPE_PRICE_ID")
+stripe.api_key = os.getenv("STRIPE_SECRET_KEY")
+STRIPE_PRICE_ID = os.getenv("STRIPE_PRICE_ID")
 # =====================================================
 # 2. ADATBÁZIS KAPCSOLAT
 # =====================================================
 
 def get_connection():
 
-    db_url = st.secrets.get("DB_URL")
+    db_url = os.getenv("DB_URL")
 
     if not db_url:
         raise RuntimeError("Nincs beállítva a DB_URL!")
@@ -762,7 +762,7 @@ def render_demo_tab():
 
 def render_admin_login():
 
-    password = st.secrets.get(
+    password = os.getenv(
         "OWNER_ADMIN_PASSWORD",
         ""
     )
@@ -1780,7 +1780,7 @@ def main():
     if "admin_logged_in" not in st.session_state:
         st.session_state.admin_logged_in = False
 
-    owner_secret = st.secrets.get("OWNER_ADMIN_PASSWORD", "")
+    owner_secret = os.getenv("OWNER_ADMIN_PASSWORD", "")
     owner_fingerprint = hashlib.sha256(owner_secret.encode("utf-8")).hexdigest() if owner_secret else None
     if st.session_state.get("admin_logged_in") and (
         not owner_fingerprint or st.session_state.get("owner_auth_fingerprint") != owner_fingerprint
