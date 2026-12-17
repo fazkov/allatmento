@@ -7,6 +7,9 @@ import hashlib
 import os
 import re
 import stripe
+import smtplib
+import ssl
+from email.message import EmailMessage
 from contextlib import contextmanager
 
 from datetime import datetime, timezone
@@ -27,8 +30,40 @@ MAX_IMAGE_SIZE = 5 * 1024 * 1024
 # STRIPE FIZETÉSI BEÁLLÍTÁSOK
 stripe.api_key = os.getenv("STRIPE_SECRET_KEY")
 STRIPE_PRICE_ID = os.getenv("STRIPE_PRICE_ID")
+# # =====================================================
+# AUTOMATIKUS E-MAIL-KÜLDÉS
 # =====================================================
-# 2. ADATBÁZIS KAPCSOLAT
+
+def send_email(recipient, subject, body):
+    try:
+        sender = os.getenv("SMTP_EMAIL")
+        password = os.getenv("SMTP_PASSWORD")
+
+        if not sender or not password or not recipient:
+            print("SMTP: hiányzó beállítás.")
+            return False
+
+        message = EmailMessage()
+        message["From"] = sender
+        message["To"] = recipient
+        message["Subject"] = subject
+        message.set_content(body)
+
+        with smtplib.SMTP_SSL(
+            "smtp.gmail.com",
+            465,
+            context=ssl.create_default_context(),
+            timeout=10
+        ) as server:
+            server.login(sender, password)
+            server.send_message(message)
+
+        return True
+
+    except Exception as exc:
+        print(f"SMTP hiba: {type(exc).__name__}")
+        return False
+        
 # =====================================================
 
 def get_connection():
@@ -1297,6 +1332,28 @@ def render_shelter_registration():
                 created = register_shelter(shelter.strip(), contact.strip(), email, phone.strip(), password)
                 if created:
                     st.success('Jelentkezés rögzítve. A fiók jóváhagyásra vár.')
+
+                    send_email(
+                        os.getenv("ADMIN_EMAIL"),
+                        "Mancspárosító – Új menhelyi regisztráció",
+                        f"Új menhely jelentkezett!\n\n"
+                        f"Menhely: {shelter.strip()}\n"
+                        f"Kapcsolattartó: {contact.strip()}\n"
+                        f"E-mail: {email}\n\n"
+                        "A jelentkezés jóváhagyásra vár.\n"
+                        "https://mancsparosito.nexthub.hu/"
+                    )
+
+                    send_email(
+                        email,
+                        "Mancspárosító – Sikeres regisztráció",
+                        f"Kedves {contact.strip()}!\n\n"
+                        "Köszönjük a regisztrációt!\n"
+                        "Jelentkezésed jóváhagyásra vár.\n"
+                        "A jóváhagyás után e-mailben értesítünk.\n\n"
+                        "Üdvözlettel:\n"
+                        "A Mancspárosító csapata"
+                    )
                 else:
                     st.warning('Ezzel az e-mail-címmel már létezik jelentkezés.')
             except Exception:
@@ -1657,6 +1714,29 @@ def render_shelter_approvals():
                             END
                         WHERE id = %s AND status = 'pending'
                     """, (status, status, status, account_id))
+                                updated = cursor.rowcount > 0
+                        if updated:
+                            if status == "approved":
+                                send_email(
+                                    email,
+                                    "Mancspárosító – Jóváhagyott regisztráció",
+                                    f"Kedves {contact}!\n\n"
+                                    "Örömmel értesítünk, hogy jelentkezésedet jóváhagytuk.\n"
+                                    "Mostantól beléphetsz és feltöltheted a gazdikereső kutyáidat.\n\n"
+                                    "https://mancsparosito.nexthub.hu/\n\n"
+                                    "Üdvözlettel:\n"
+                                    "A Mancspárosító csapata"
+                                )
+                            elif status == "rejected":
+                                send_email(
+                                    email,
+                                    "Mancspárosító – Regisztrációs döntés",
+                                    f"Kedves {contact}!\n\n"
+                                    "Sajnálattal értesítünk, hogy jelentkezésedet jelenleg nem tudjuk jóváhagyni.\n"
+                                    "Kérdés esetén vedd fel velünk a kapcsolatot.\n\n"
+                                    "Üdvözlettel:\n"
+                                    "A Mancspárosító csapata"
+                                )
 
                         st.rerun()
                     except Exception:
