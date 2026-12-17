@@ -1410,10 +1410,10 @@ def render_shelter_dog_management(account):
             st.caption("Egyszeri fizetés, automatikus terhelés nélkül.")
             if st.button("⭐ Menhelyi Plusz aktiválása – 2990 Ft / 30 nap", key="request_plus"):
                 try:
-                    if not stripe.api_key or not stripe.api_key.startswith(("sk_live_", "rk_live_")) or not STRIPE_PRICE_ID:
+                    if not stripe.api_key or not stripe.api_key.startswith(("sk_test_", "rk_test_")) or not STRIPE_PRICE_ID:
                         raise ValueError("Missing live configuration")
                     price = stripe.Price.retrieve(STRIPE_PRICE_ID)
-                    if not price.livemode or not price.active or price.type != "one_time" or price.currency != "huf" or price.unit_amount != 299000:
+                    if price.livemode or not price.active or price.type != "one_time" or price.currency != "huf" or price.unit_amount != 299000:
                         raise ValueError("Invalid live price")
                     checkout_session = stripe.checkout.Session.create(
                         mode="payment",
@@ -1421,8 +1421,8 @@ def render_shelter_dog_management(account):
                         client_reference_id=str(account_id),
                         metadata={"account_id": str(account_id)},
                         adaptive_pricing={"enabled": False},
-                        success_url="https://allatmento-77wztnqbygzmz6jyg96syr.streamlit.app/?payment=success&session_id={CHECKOUT_SESSION_ID}",
-                        cancel_url="https://allatmento-77wztnqbygzmz6jyg96syr.streamlit.app/?payment=cancel"
+                        success_url="https://mancsparosito.nexthub.hu/?payment=success&session_id={CHECKOUT_SESSION_ID}",
+                        cancel_url="https://mancsparosito.nexthub.hu/?payment=cancel"
                     )
                     st.link_button("💳 Tovább a biztonságos fizetéshez", checkout_session.url)
                 except Exception:
