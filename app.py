@@ -35,35 +35,44 @@ STRIPE_PRICE_ID = os.getenv("STRIPE_PRICE_ID")
 # =====================================================
 
 def send_email(recipient, subject, body):
-    try:
-        sender = os.getenv("SMTP_EMAIL")
-        password = os.getenv("SMTP_PASSWORD")
+    import json
+    import urllib.request
 
-        if not sender or not password or not recipient:
-            print("SMTP: hiányzó beállítás.")
+    try:
+        api_key = os.getenv("BREVO_API_KEY")
+        sender = os.getenv("BREVO_SENDER_EMAIL")
+
+        if not api_key or not sender or not recipient:
+            print("Brevo: hiányzó beállítás.")
             return False
 
-        message = EmailMessage()
-        message["From"] = sender
-        message["To"] = recipient
-        message["Subject"] = subject
-        message.set_content(body)
+        payload = {
+            "sender": {
+                "name": "Mancspárosító",
+                "email": sender
+            },
+            "to": [{"email": recipient}],
+            "subject": subject,
+            "textContent": body
+        }
 
-        with smtplib.SMTP_SSL(
-            "smtp.gmail.com",
-            465,
-            context=ssl.create_default_context(),
-            timeout=10
-        ) as server:
-            server.login(sender, password)
-            server.send_message(message)
+        request = urllib.request.Request(
+            "https://api.brevo.com/v3/smtp/email",
+            data=json.dumps(payload).encode("utf-8"),
+            headers={
+                "api-key": api_key,
+                "Content-Type": "application/json",
+                "Accept": "application/json"
+            },
+            method="POST"
+        )
 
-        return True
+        with urllib.request.urlopen(request, timeout=15) as response:
+            return response.status == 201
 
     except Exception as exc:
-        print(f"SMTP hiba: {type(exc).__name__}")
-        return False
-        
+        print(f"Brevo hiba: {type(exc).__name__}")
+        return False        
 # =====================================================
 
 def get_connection():
