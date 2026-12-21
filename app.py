@@ -1428,6 +1428,120 @@ def authenticate_adopter(email, password):
         "full_name": account[1],
         "email": account[2]
     }
+
+def get_adopter_profile():
+    account = st.session_state.get("adopter_account")
+    if not account:
+        return None
+
+    with database_connection() as conn:
+        with conn.cursor() as cursor:
+            cursor.execute("""
+                SELECT p.housing, p.work_hours,
+                       p.has_garden, p.has_kids, p.experienced
+                FROM public.adopter_profiles p
+                JOIN public.adopter_accounts a
+                    ON a.id = p.account_id
+                WHERE p.account_id = %s
+                    AND a.status = 'active'
+                    AND a.email_verified = TRUE
+            """, (account["id"],))
+            return cursor.fetchone()
+
+
+def save_adopter_profile(housing, work_hours,
+                         has_garden, has_kids, experienced):
+    account = st.session_state.get("adopter_account")
+    if not account:
+        return False
+
+    with database_connection() as conn:
+        with conn.cursor() as cursor:
+            cursor.execute("""
+                INSERT INTO public.adopter_profiles
+                    (account_id, housing, work_hours,
+                     has_garden, has_kids, experienced)
+                SELECT id, %s, %s, %s, %s, %s
+                FROM public.adopter_accounts
+                WHERE id = %s
+                    AND status = 'active'
+                    AND email_verified = TRUE
+                ON CONFLICT (account_id) DO UPDATE SET
+                    housing = EXCLUDED.housing,
+                    work_hours = EXCLUDED.work_hours,
+                    has_garden = EXCLUDED.has_garden,
+                    has_kids = EXCLUDED.has_kids,
+                    experienced = EXCLUDED.experienced,
+                    updated_at = NOW()
+                RETURNING account_id
+            """, (housing, work_hours, has_garden,
+                  has_kids, experienced, account["id"]))
+            saved = cursor.fetchone() is not None
+            conn.commit()
+            return saved
+
+
+
+def render_adopter_profile():
+    account = st.session_state.get("adopter_account")
+    if not account:
+        return
+
+    st.subheader("🐾 Saját gazdijelölti profilom")
+
+    try:
+        profile = get_adopter_profile()
+    except Exception:
+        st.error("A profil betöltése nem sikerült.")
+        return
+
+    if profile is None:
+        profile = ("Lakás", 8, False, False, False)
+
+    with st.form(f"adopter_profile_{account['id']}"):
+        housing = st.selectbox(
+            "Lakóhely típusa",
+            ["Lakás", "Kertes ház"],
+            index=0 if profile[0] == "Lakás" else 1
+        )
+
+        work_hours = st.slider(
+            "Napi távol töltött órák",
+            0, 12, int(profile[1])
+        )
+
+        has_garden = st.checkbox(
+            "Van saját, biztonságos kertem",
+            value=bool(profile[2])
+        )
+
+        has_kids = st.checkbox(
+            "Van kisgyermek a családban",
+            value=bool(profile[3])
+        )
+
+        experienced = st.checkbox(
+            "Tapasztalt kutyatartó vagyok",
+            value=bool(profile[4])
+        )
+
+        submitted = st.form_submit_button(
+            "💾 Profil mentése"
+        )
+
+    if submitted:
+        try:
+            if save_adopter_profile(
+                housing, work_hours,
+                has_garden, has_kids, experienced
+            ):
+                st.success("A profilod sikeresen mentésre került!")
+            else:
+                st.error("A profil mentése nem sikerült.")
+        except Exception:
+            st.error("Átmeneti rendszerhiba. Próbáld újra később.")
+
+
 def render_adopter_login():
     st.header("🔑 Gazdijelölti bejelentkezés")
 
@@ -1436,7 +1550,7 @@ def render_adopter_login():
     if account:
         st.success(f"Üdvözlünk, {account['full_name']}!")
         st.write(f"E-mail-cím: {account['email']}")
-
+        render_adopter_profile()
         if st.button("Kijelentkezés", key="adopter_logout"):
             st.session_state.pop("adopter_account", None)
             st.rerun()
