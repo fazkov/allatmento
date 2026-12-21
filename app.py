@@ -1428,6 +1428,44 @@ def authenticate_adopter(email, password):
         "full_name": account[1],
         "email": account[2]
     }
+def render_adopter_login():
+    st.header("🔑 Gazdijelölti bejelentkezés")
+
+    account = st.session_state.get("adopter_account")
+
+    if account:
+        st.success(f"Üdvözlünk, {account['full_name']}!")
+        st.write(f"E-mail-cím: {account['email']}")
+
+        if st.button("Kijelentkezés", key="adopter_logout"):
+            st.session_state.pop("adopter_account", None)
+            st.rerun()
+
+        return
+
+    with st.form("adopter_login_form", clear_on_submit=True):
+        email = st.text_input("E-mail-cím", max_chars=254)
+        password = st.text_input(
+            "Jelszó",
+            type="password",
+            max_chars=128
+        )
+        submitted = st.form_submit_button("Bejelentkezés")
+
+    if submitted:
+        try:
+            account = authenticate_adopter(email, password)
+
+            if account:
+                st.session_state["adopter_account"] = account
+                st.rerun()
+            else:
+                st.error(
+                    "Sikertelen bejelentkezés. "
+                    "Ellenőrizd az adataidat és az e-mail-hitelesítést."
+                )
+        except Exception:
+            st.error("Átmeneti rendszerhiba. Próbáld újra később.")
 def render_adopter_registration():
     st.header("🐾 Gazdijelölti regisztráció")
     st.info(
