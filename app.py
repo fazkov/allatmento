@@ -1319,6 +1319,39 @@ def register_shelter(shelter, contact, email, phone, password):
             """, (shelter, contact, email, phone or None, hash_shelter_password(password)))
             return cursor.fetchone() is not None
 
+def register_adopter(full_name, email, password):
+    full_name = full_name.strip()
+    email = email.strip().lower()
+
+    if not full_name or len(full_name) > 200:
+        raise ValueError("Érvénytelen név.")
+
+    if len(email) > 254 or not re.fullmatch(
+        r"[^@\s]+@[^@\s]+\.[^@\s]+", email
+    ):
+        raise ValueError("Érvénytelen e-mail-cím.")
+
+    if not 12 <= len(password) <= 128:
+        raise ValueError("A jelszó 12–128 karakter legyen.")
+
+    password_hash = hash_shelter_password(password)
+
+    with database_connection() as conn:
+        with conn.cursor() as cursor:
+            cursor.execute("""
+                INSERT INTO public.adopter_accounts
+                (full_name, email, password_hash,
+                 status, email_verified)
+                VALUES (%s, %s, %s, 'pending', FALSE)
+                ON CONFLICT (email) DO NOTHING
+                RETURNING id
+            """, (full_name, email, password_hash))
+
+            created = cursor.fetchone() is not None
+            conn.commit()
+            return created
+
+
 
 def render_shelter_registration():
     st.header('🐾 Menhelyi regisztráció')
