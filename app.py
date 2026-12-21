@@ -1399,6 +1399,35 @@ def verify_adopter_email(token):
             conn.commit()
             return verified
 
+def authenticate_adopter(email, password):
+    email = email.strip().lower()
+
+    if not email or not password or len(password) > 128:
+        return None
+
+    with database_connection() as conn:
+        with conn.cursor() as cursor:
+            cursor.execute("""
+                SELECT id, full_name, email, password_hash
+                FROM public.adopter_accounts
+                WHERE email = %s
+                  AND status = 'active'
+                  AND email_verified = TRUE
+            """, (email,))
+
+            account = cursor.fetchone()
+
+    if account is None:
+        return None
+
+    if not verify_shelter_password(password, account[3]):
+        return None
+
+    return {
+        "id": account[0],
+        "full_name": account[1],
+        "email": account[2]
+    }
 def render_adopter_registration():
     st.header("🐾 Gazdijelölti regisztráció")
     st.info(
