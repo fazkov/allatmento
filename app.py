@@ -1993,13 +1993,14 @@ def main():
    
     
 
-    tab1, tab2, tab3, tab4, tab5, tab6 = st.tabs([
+    tab1, tab2, tab3, tab4, tab5, tab6, tab7 = st.tabs([
         "🔍 Kutyakereső",
         "🧪 Demó mód",
         "🔐 Tulajdonosi admin",
         "📝 Menhelyi regisztráció",
         "🔑 Menhelyi belépés",
-        "🛡️ Jóváhagyások"
+        "🛡️ Jóváhagyások",
+        "🐾 Gazdijelölti regisztráció"
     ])
 
     with tab1:
@@ -2025,7 +2026,8 @@ def main():
         
         render_shelter_plus_admin()
 
-
+    with tab7:
+        render_adopter_registration()
 
 # =====================================================
 # 17. PROGRAM INDÍTÁSA
