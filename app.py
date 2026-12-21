@@ -2120,14 +2120,15 @@ def main():
    
     
 
-    tab1, tab2, tab3, tab4, tab5, tab6, tab7 = st.tabs([
+    tab1, tab2, tab3, tab4, tab5, tab6, tab7, tab8 = st.tabs([
         "🔍 Kutyakereső",
         "🧪 Demó mód",
         "🔐 Tulajdonosi admin",
         "📝 Menhelyi regisztráció",
         "🔑 Menhelyi belépés",
         "🛡️ Jóváhagyások",
-        "🐾 Gazdijelölti regisztráció"
+        "🐾 Gazdijelölti regisztráció",
+        "🔑 Gazdijelölti belépés"
     ])
 
     with tab1:
@@ -2155,7 +2156,8 @@ def main():
 
     with tab7:
         render_adopter_registration()
-
+    with tab8:
+        render_adopter_login()
 # =====================================================
 # 17. PROGRAM INDÍTÁSA
 # =====================================================
