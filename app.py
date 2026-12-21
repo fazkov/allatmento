@@ -1385,7 +1385,7 @@ def verify_adopter_email(token):
         with conn.cursor() as cursor:
             cursor.execute("""
                 UPDATE public.adopter_accounts
-                SET email_verified = TRUE,
+                SET email_verified = TRUE, status = 'active',
                     verification_token_hash = NULL,
                     verification_expires_at = NULL
                 WHERE verification_token_hash = %s
