@@ -11,7 +11,7 @@ import smtplib
 import ssl
 from email.message import EmailMessage
 from contextlib import contextmanager
-
+import secrets
 from datetime import datetime, timezone
 
 
@@ -1335,23 +1335,69 @@ def register_adopter(full_name, email, password):
         raise ValueError("A jelszó 12–128 karakter legyen.")
 
     password_hash = hash_shelter_password(password)
-
+    token = secrets.token_urlsafe(32)
+    token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
     with database_connection() as conn:
         with conn.cursor() as cursor:
             cursor.execute("""
                 INSERT INTO public.adopter_accounts
-                (full_name, email, password_hash,
-                 status, email_verified)
-                VALUES (%s, %s, %s, 'pending', FALSE)
+                    (full_name, email, password_hash,
+                     status, email_verified,
+                     verification_token_hash,
+                     verification_expires_at)
+                    VALUES (%s, %s, %s, 'pending', FALSE,
+                            %s, NOW() + INTERVAL '24 hours')
                 ON CONFLICT (email) DO NOTHING
                 RETURNING id
-            """, (full_name, email, password_hash))
+                """, (full_name, email, password_hash, token_hash))
 
             created = cursor.fetchone() is not None
             conn.commit()
-            return created
+    if created:
+        verification_link = (
+            "https://mancsparosito.nexthub.hu/"
+            f"?verify_adopter={token}"
+        )
 
+        send_email(
+            email,
+            "Mancspárosító – E-mail-cím hitelesítése",
+            f"Kedves {full_name}!\n\n"
+            "Köszönjük a regisztrációdat!\n\n"
+            "Az e-mail-címed hitelesítéséhez kattints az alábbi linkre:\n\n"
+            f"{verification_link}\n\n"
+            "A link 24 óráig érvényes.\n\n"
+            "Üdvözlettel:\n"
+            "A Mancspárosító csapata"
+        )
 
+    return created
+
+def verify_adopter_email(token):
+    if not token or len(token) > 128:
+        return False
+
+    token_hash = hashlib.sha256(
+        token.encode("utf-8")
+    ).hexdigest()
+
+    with database_connection() as conn:
+        with conn.cursor() as cursor:
+            cursor.execute("""
+                UPDATE public.adopter_accounts
+                SET email_verified = TRUE,
+                    verification_token_hash = NULL,
+                    verification_expires_at = NULL
+                WHERE verification_token_hash = %s
+                  AND verification_expires_at > NOW()
+                  AND email_verified = FALSE
+                  AND status = 'pending'
+                RETURNING id
+            """, (token_hash,))
+
+            verified = cursor.fetchone() is not None
+            conn.commit()
+            return verified
 
 def render_adopter_registration():
     st.header("🐾 Gazdijelölti regisztráció")
@@ -1937,7 +1983,21 @@ def expire_shelter_plus():
 # =====================================================
 
 def main():
+    token = st.query_params.get("verify_adopter")
+
+    if token:
+        try:
+            if verify_adopter_email(token):
+                st.success("Az e-mail-címed hitelesítése sikeres!")
+            else:
+                st.error("A hitelesítő link érvénytelen vagy lejárt.")
+        except Exception:
+            st.error("A hitelesítés átmenetileg nem sikerült.")
+
+        st.query_params.pop("verify_adopter", None)
+
     if "demo_dogs" not in st.session_state:
+            
         st.session_state.demo_dogs = []
 
     if "admin_logged_in" not in st.session_state:
