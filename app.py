@@ -272,7 +272,7 @@ def delete_dog(dog_id):
 # 7. KUTYÁK LEKÉRDEZÉSE
 # =====================================================
 
-def get_all_dogs():
+def get_all_dogs(approved_only=False):
 
     with database_connection() as conn:
 
@@ -301,8 +301,9 @@ d.is_featured
 FROM dogs AS d
 LEFT JOIN shelter_accounts AS s
     ON d.shelter_account_id = s.id
+WHERE (NOT %s OR s.status = 'approved')
 ORDER BY d.id DESC
-            """)
+           """, (approved_only,))
 
             rows = cursor.fetchall()
 
@@ -596,7 +597,7 @@ def render_live_search():
 
         try:
 
-            dogs = get_all_dogs()
+            dogs = get_all_dogs(approved_only=True)
 
             if not dogs:
 
