@@ -1353,6 +1353,46 @@ def register_adopter(full_name, email, password):
 
 
 
+def render_adopter_registration():
+    st.header("🐾 Gazdijelölti regisztráció")
+    st.info(
+        "Regisztrálj, és találd meg a hozzád illő négylábú társadat!"
+    )
+
+    with st.form("adopter_registration_form", clear_on_submit=True):
+        full_name = st.text_input("Teljes név *", max_chars=200)
+        email = st.text_input("E-mail-cím *", max_chars=254)
+        password = st.text_input(
+            "Jelszó (legalább 12 karakter) *",
+            type="password",
+            max_chars=128
+        )
+        confirm = st.text_input(
+            "Jelszó megerősítése *",
+            type="password",
+            max_chars=128
+        )
+        submitted = st.form_submit_button("Regisztráció")
+
+    if submitted:
+        if password != confirm:
+            st.error("A két jelszó nem egyezik.")
+        else:
+            try:
+                register_adopter(full_name, email, password)
+                st.success(
+                    "A kérés feldolgozása megtörtént. "
+                    "A belépéshez e-mail-hitelesítés szükséges."
+                )
+            except ValueError as exc:
+                st.error(str(exc))
+            except Exception:
+                st.error(
+                    "A regisztráció jelenleg nem elérhető. "
+                    "Kérjük, próbáld meg később!"
+                )
+                
+                
 def render_shelter_registration():
     st.header('🐾 Menhelyi regisztráció')
     st.info('A fiók csak a központi admin jóváhagyása után használható.')
