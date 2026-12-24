@@ -1542,6 +1542,43 @@ def render_adopter_profile():
             st.error("Átmeneti rendszerhiba. Próbáld újra később.")
 
 
+def render_adopter_matches():
+    st.divider()
+    st.subheader("🐾 Nekem ajánlott kutyák")
+
+    try:
+        profile = get_adopter_profile()
+
+        if profile is None:
+            st.info("Először töltsd ki és mentsd el a profilodat!")
+            return
+
+        st.caption(
+            "A mentett profilod alapján keresünk hozzád illő kutyákat."
+        )
+
+        if st.button(
+            "🐕 Mutasd a hozzám illő kutyákat!",
+            key="adopter_matches",
+            type="primary",
+            use_container_width=True
+        ):
+            dogs = get_all_dogs(approved_only=True)
+
+            matches = find_matches(
+                dogs,
+                profile[0],
+                profile[1],
+                bool(profile[2]),
+                bool(profile[3]),
+                bool(profile[4])
+            )
+
+            display_matches(matches)
+
+    except Exception:
+        st.error("Az ajánlások betöltése jelenleg nem sikerült.")
+        
 def render_adopter_login():
     st.header("🔑 Gazdijelölti bejelentkezés")
 
@@ -1551,6 +1588,8 @@ def render_adopter_login():
         st.success(f"Üdvözlünk, {account['full_name']}!")
         st.write(f"E-mail-cím: {account['email']}")
         render_adopter_profile()
+        
+        render_adopter_matches()
         if st.button("Kijelentkezés", key="adopter_logout"):
             st.session_state.pop("adopter_account", None)
             st.rerun()
