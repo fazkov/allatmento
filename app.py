@@ -1955,6 +1955,43 @@ def render_shelter_registration():
                     st.warning('Ezzel az e-mail-címmel már létezik jelentkezés.')
             except Exception:
                 st.error('A regisztráció most nem sikerült. Kérjük, próbáld újra később.')
+def update_adoption_application(application_id, new_status):
+    account_id = st.session_state.get("shelter_account_id")
+
+    if not account_id:
+        return False
+
+    if new_status not in ("approved", "rejected"):
+        return False
+
+    with database_connection() as conn:
+        with conn.cursor() as cursor:
+            cursor.execute("""
+                UPDATE public.adoption_applications AS ap
+                SET status = %s
+                WHERE ap.id = %s
+                  AND ap.shelter_account_id = %s
+                  AND ap.status = 'pending'
+                  AND ap.consent_at IS NOT NULL
+                  AND EXISTS (
+                      SELECT 1
+                      FROM public.shelter_accounts s
+                      JOIN public.dogs d
+                        ON d.shelter_account_id = s.id
+                      WHERE s.id = ap.shelter_account_id
+                        AND s.status = 'approved'
+                        AND d.id = ap.dog_id
+                  )
+                RETURNING ap.id
+            """, (new_status, application_id, account_id))
+
+            result = cursor.fetchone()
+
+        conn.commit()
+
+    return result is not None
+
+
 def render_shelter_applications():
     account_id = st.session_state.get("shelter_account_id")
 
@@ -1967,6 +2004,7 @@ def render_shelter_applications():
                 with conn.cursor() as cursor:
                     cursor.execute("""
                         SELECT
+                            ap.id,
                             d.name,
                             a.full_name,
                             a.email,
@@ -1994,7 +2032,7 @@ def render_shelter_applications():
 
             st.success(f"Beérkezett jelentkezések: {len(applications)}")
 
-            for dog_name, full_name, email, message, status in applications:
+            for application_id, dog_name, full_name, email, message, status in applications:
                 with st.container(border=True):
                     st.write("🐶 Kutya:", dog_name)
                     st.write("👤 Gazdijelölt:", full_name)
@@ -2005,7 +2043,22 @@ def render_shelter_applications():
                         "approved": "Elfogadva",
                         "rejected": "Elutasítva"
                     }.get(status, status))
+                    if status == "pending":
+                        col1, col2 = st.columns(2)
 
+                        with col1:
+                            if st.button("✅ Elfogadás", key=f"approve_{application_id}"):
+                                if update_adoption_application(application_id, "approved"):
+                                    st.rerun()
+                                else:
+                                    st.warning("A jelentkezés nem módosítható.")
+
+                        with col2:
+                            if st.button("❌ Elutasítás", key=f"reject_{application_id}"):
+                                if update_adoption_application(application_id, "rejected"):
+                                    st.rerun()
+                                else:
+                                    st.warning("A jelentkezés nem módosítható.")
         except Exception:
             st.error("A jelentkezések betöltése nem sikerült.")
 def render_shelter_login():
