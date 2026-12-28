@@ -1955,7 +1955,59 @@ def render_shelter_registration():
                     st.warning('Ezzel az e-mail-címmel már létezik jelentkezés.')
             except Exception:
                 st.error('A regisztráció most nem sikerült. Kérjük, próbáld újra később.')
+def render_shelter_applications():
+    account_id = st.session_state.get("shelter_account_id")
 
+    if not account_id:
+        return
+
+    with st.expander("📩 Beérkezett örökbefogadási jelentkezések"):
+        try:
+            with database_connection() as conn:
+                with conn.cursor() as cursor:
+                    cursor.execute("""
+                        SELECT
+                            d.name,
+                            a.full_name,
+                            a.email,
+                            ap.message,
+                            ap.status
+                        FROM public.adoption_applications ap
+                        JOIN public.dogs d
+                            ON d.id = ap.dog_id
+                        JOIN public.adopter_accounts a
+                            ON a.id = ap.adopter_account_id
+                        JOIN public.shelter_accounts s
+                            ON s.id = ap.shelter_account_id
+                        WHERE ap.shelter_account_id = %s
+                            AND d.shelter_account_id = s.id
+                            AND s.status = 'approved'
+                            AND ap.consent_at IS NOT NULL
+                        ORDER BY ap.id DESC
+                    """, (account_id,))
+
+                    applications = cursor.fetchall()
+
+            if not applications:
+                st.info("Még nincs beérkezett jelentkezés.")
+                return
+
+            st.success(f"Beérkezett jelentkezések: {len(applications)}")
+
+            for dog_name, full_name, email, message, status in applications:
+                with st.container(border=True):
+                    st.write("🐶 Kutya:", dog_name)
+                    st.write("👤 Gazdijelölt:", full_name)
+                    st.write("📧 E-mail:", email)
+                    st.write("💬 Üzenet:", message or "Nincs üzenet")
+                    st.write("Állapot:", {
+                        "pending": "Elbírálásra vár",
+                        "approved": "Elfogadva",
+                        "rejected": "Elutasítva"
+                    }.get(status, status))
+
+        except Exception:
+            st.error("A jelentkezések betöltése nem sikerült.")
 def render_shelter_login():
     st.header('🔑 Menhelyi belépés')
     account_id = st.session_state.get('shelter_account_id')
@@ -1977,6 +2029,7 @@ def render_shelter_login():
         if st.button('Menhelyi kijelentkezés'):
             st.session_state.shelter_account_id = None
             st.rerun()
+        render_shelter_applications()
         with st.expander("🔑 Jelszó módosítása"):
             with st.form("change_shelter_password_form"):
                 old_password = st.text_input(
