@@ -1398,7 +1398,92 @@ def verify_adopter_email(token):
             verified = cursor.fetchone() is not None
             conn.commit()
             return verified
+def request_adopter_password_reset(email):
+    email = email.strip().lower()
+    if not email or len(email) > 254:
+        return
 
+    token = secrets.token_urlsafe(32)
+    token_hash = hashlib.sha256(
+        token.encode("utf-8")
+    ).hexdigest()
+
+    with database_connection() as conn:
+        with conn.cursor() as cursor:
+            cursor.execute("""
+                UPDATE public.adopter_accounts
+                SET password_reset_token_hash = %s,
+                    password_reset_expires_at =
+                        NOW() + INTERVAL '30 minutes'
+                WHERE email = %s
+                  AND status = 'active'
+                  AND email_verified = TRUE
+                  AND (
+                      password_reset_expires_at IS NULL
+                      OR password_reset_expires_at
+                         <= NOW() + INTERVAL '29 minutes'
+                  )
+                RETURNING id
+            """, (token_hash, email))
+
+            created = cursor.fetchone() is not None
+            conn.commit()
+
+    if created:
+        reset_link = (
+            "https://mancsparosito.nexthub.hu/"
+            f"?reset_adopter={token}"
+        )
+
+        send_email(
+            email,
+            "Mancspárosító - Jelszó visszaállítása",
+            "Kedves Gazdijelölt!\n\n"
+            "Az új jelszó beállításához kattints "
+            "az alábbi linkre:\n\n"
+            f"{reset_link}\n\n"
+            "A link 30 percig érvényes, "
+            "és csak egyszer használható.\n\n"
+            "Ha nem te kérted a jelszó "
+            "visszaállítását, hagyd figyelmen "
+            "kívül ezt a levelet.\n\n"
+            "Üdvözlettel:\n"
+            "A Mancspárosító csapata"
+        )
+
+
+def reset_adopter_password(token, new_password):
+    if not token or len(token) > 128:
+        return False
+
+    if not 12 <= len(new_password) <= 128:
+        return False
+
+    token_hash = hashlib.sha256(
+        token.encode("utf-8")
+    ).hexdigest()
+
+    password_hash = hash_shelter_password(
+        new_password
+    )
+
+    with database_connection() as conn:
+        with conn.cursor() as cursor:
+            cursor.execute("""
+                UPDATE public.adopter_accounts
+                SET password_hash = %s,
+                    password_reset_token_hash = NULL,
+                    password_reset_expires_at = NULL
+                WHERE password_reset_token_hash = %s
+                  AND password_reset_expires_at > NOW()
+                  AND status = 'active'
+                  AND email_verified = TRUE
+                RETURNING id
+            """, (password_hash, token_hash))
+
+            updated = cursor.fetchone() is not None
+            conn.commit()
+            return updated
 def authenticate_adopter(email, password):
     email = email.strip().lower()
 
@@ -1619,6 +1704,45 @@ def render_adopter_login():
                 )
         except Exception:
             st.error("Átmeneti rendszerhiba. Próbáld újra később.")
+
+    st.divider()
+    with st.expander("🔑 Elfelejtettem a jelszavam"):
+        st.write(
+            "Add meg a regisztrációkor használt "
+            "e-mail-címedet."
+        )
+
+        with st.form(
+            "adopter_password_reset_form",
+            clear_on_submit=True
+        ):
+            reset_email = st.text_input(
+                "E-mail-cím",
+                max_chars=254,
+                key="adopter_reset_email"
+            )
+
+            reset_submitted = st.form_submit_button(
+                "📩 Jelszó-visszaállító link küldése"
+            )
+
+        if reset_submitted:
+            if not reset_email.strip():
+                st.warning("Add meg az e-mail-címedet.")
+            else:
+                try:
+                    request_adopter_password_reset(
+                        reset_email
+                    )
+                except Exception:
+                    pass
+
+                st.info(
+                    "Ha az e-mail-címhez aktív fiók "
+                    "tartozik, hamarosan megérkezhet "
+                    "a jelszó-visszaállító link. "
+                    "Ellenőrizd a Spam mappát is."
+                )
 def render_adopter_registration():
     st.header("🐾 Gazdijelölti regisztráció")
     st.info(
@@ -2203,6 +2327,72 @@ def expire_shelter_plus():
 # =====================================================
 
 def main():
+
+    reset_token = st.query_params.get("reset_adopter")
+
+    if reset_token:
+        st.header("🔑 Új jelszó beállítása")
+        st.info("Az új jelszó legalább 12 karakter legyen.")
+
+        with st.form("adopter_new_password_form"):
+            new_password = st.text_input(
+                "Új jelszó",
+                type="password",
+                max_chars=128
+            )
+
+            confirm_password = st.text_input(
+                "Új jelszó megerősítése",
+                type="password",
+                max_chars=128
+            )
+
+            submitted = st.form_submit_button(
+                "💾 Új jelszó mentése"
+            )
+
+        if submitted:
+            if len(new_password) < 12:
+                st.warning(
+                    "A jelszó legalább 12 karakter legyen."
+                )
+            elif new_password != confirm_password:
+                st.error("A két jelszó nem egyezik.")
+            else:
+                try:
+                    if reset_adopter_password(
+                        reset_token, new_password
+                    ):
+                        st.session_state.pop(
+                            "adopter_account", None
+                        )
+                        st.session_state[
+                            "adopter_reset_success"
+                        ] = True
+                        st.query_params.pop(
+                            "reset_adopter", None
+                        )
+                        st.rerun()
+                    else:
+                        st.error(
+                            "A link érvénytelen vagy lejárt."
+                        )
+                except Exception:
+                    st.error(
+                        "Átmeneti rendszerhiba."
+                    )
+
+        if st.button("Vissza a főoldalra"):
+            st.query_params.pop("reset_adopter", None)
+            st.rerun()
+
+        return
+
+    if st.session_state.pop("adopter_reset_success", False):
+        st.success(
+            "Sikeres jelszóváltoztatás! "
+            "Most már beléphetsz az új jelszavaddal."
+        )
     token = st.query_params.get("verify_adopter")
 
     if token:
