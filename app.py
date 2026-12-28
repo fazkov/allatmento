@@ -1787,7 +1787,73 @@ def render_adopter_matches():
 
 
 
-        
+       
+def render_adopter_applications():
+    account = st.session_state.get("adopter_account")
+
+    if not account:
+        return
+
+    st.divider()
+
+    with st.expander("📋 Saját jelentkezéseim"):
+        try:
+            with database_connection() as conn:
+                with conn.cursor() as cursor:
+                    cursor.execute("""
+                        SELECT
+                            d.name,
+                            s.shelter_name,
+                            ap.status,
+                            ap.created_at
+                        FROM public.adoption_applications ap
+                        JOIN public.dogs d
+                            ON d.id = ap.dog_id
+                        JOIN public.shelter_accounts s
+                            ON s.id = ap.shelter_account_id
+                        JOIN public.adopter_accounts a
+                            ON a.id = ap.adopter_account_id
+                        WHERE ap.adopter_account_id = %s
+                            AND a.status = 'active'
+                            AND a.email_verified = TRUE
+                        ORDER BY ap.created_at DESC
+                    """, (account["id"],))
+
+                    applications = cursor.fetchall()
+
+            if not applications:
+                st.info("Még nincs örökbefogadási jelentkezésed.")
+                return
+
+            st.write(f"Jelentkezéseid száma: {len(applications)}")
+
+            for dog_name, shelter_name, status, created_at in applications:
+                with st.container(border=True):
+                    st.write("🐶 Kutya:", dog_name)
+                    st.write("🏠 Menhely:", shelter_name)
+
+                    if created_at:
+                        st.write("📅 Jelentkezés:", created_at.strftime("%Y.%m.%d."))
+
+                    if status == "approved":
+                        st.success("✅ Elfogadva")
+                    elif status == "rejected":
+                        st.error("❌ Elutasítva")
+                    elif status == "pending":
+                        st.info("⏳ Elbírálásra vár")
+                    else:
+                        st.write("Állapot:", {
+                            "reviewing": "Elbírálás alatt",
+                            "contacted": "Kapcsolatfelvétel megtörtént",
+                            "adopted": "Örökbefogadva",
+                            "withdrawn": "Visszavonva"
+                        }.get(status, status))
+
+        except Exception:
+            st.error("A jelentkezések betöltése nem sikerült.")
+
+
+ 
 def render_adopter_login():
     st.header("🔑 Gazdijelölti bejelentkezés")
 
@@ -1797,7 +1863,7 @@ def render_adopter_login():
         st.success(f"Üdvözlünk, {account['full_name']}!")
         st.write(f"E-mail-cím: {account['email']}")
         render_adopter_profile()
-        
+        render_adopter_applications() 
         render_adopter_matches()
         if st.button("Kijelentkezés", key="adopter_logout"):
             st.session_state.pop("adopter_account", None)
