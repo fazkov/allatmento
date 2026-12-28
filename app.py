@@ -1398,6 +1398,90 @@ def verify_adopter_email(token):
             verified = cursor.fetchone() is not None
             conn.commit()
             return verified
+def request_shelter_password_reset(email):
+    email = email.strip().lower()
+    if not email or len(email) > 254:
+        return
+
+    token = secrets.token_urlsafe(32)
+    token_hash = hashlib.sha256(
+        token.encode("utf-8")
+    ).hexdigest()
+
+    with database_connection() as conn:
+        with conn.cursor() as cursor:
+            cursor.execute("""
+                UPDATE public.shelter_accounts
+                SET password_reset_token_hash = %s,
+                    password_reset_expires_at =
+                        NOW() + INTERVAL '30 minutes'
+                WHERE email = %s
+                  AND status = 'approved'
+                  AND (
+                      password_reset_expires_at IS NULL
+                      OR password_reset_expires_at
+                         <= NOW() + INTERVAL '29 minutes'
+                  )
+                RETURNING id
+            """, (token_hash, email))
+
+            created = cursor.fetchone() is not None
+            conn.commit()
+
+    if created:
+        reset_link = (
+            "https://mancsparosito.nexthub.hu/"
+            f"?reset_shelter={token}"
+        )
+
+        send_email(
+            email,
+            "Mancspárosító - Menhelyi jelszó visszaállítása",
+            "Kedves Menhelyi Partner!\n\n"
+            "Az új jelszó beállításához kattints "
+            "az alábbi linkre:\n\n"
+            f"{reset_link}\n\n"
+            "A link 30 percig érvényes, "
+            "és csak egyszer használható.\n\n"
+            "Ha nem te kérted a jelszó "
+            "visszaállítását, hagyd figyelmen "
+            "kívül ezt a levelet.\n\n"
+            "Üdvözlettel:\n"
+            "A Mancspárosító csapata"
+        )
+
+
+def reset_shelter_password(token, new_password):
+    if not token or len(token) > 256:
+        return False
+
+    if not 12 <= len(new_password) <= 128:
+        return False
+
+    token_hash = hashlib.sha256(
+        token.encode("utf-8")
+    ).hexdigest()
+
+    password_hash = hash_shelter_password(
+        new_password
+    )
+
+    with database_connection() as conn:
+        with conn.cursor() as cursor:
+            cursor.execute("""
+                UPDATE public.shelter_accounts
+                SET password_hash = %s,
+                    password_reset_token_hash = NULL,
+                    password_reset_expires_at = NULL
+                WHERE password_reset_token_hash = %s
+                  AND password_reset_expires_at > NOW()
+                  AND status = 'approved'
+                RETURNING id
+            """, (password_hash, token_hash))
+
+            updated = cursor.fetchone() is not None
+            conn.commit()
+            return updated
 def request_adopter_password_reset(email):
     email = email.strip().lower()
     if not email or len(email) > 254:
@@ -2224,6 +2308,35 @@ def render_shelter_login():
 
         render_shelter_dog_management(account)
         return
+    with st.expander("🔑 Elfelejtett jelszó"):
+        with st.form("shelter_forgot_password_form"):
+            reset_email = st.text_input(
+                "Regisztrált e-mail-cím",
+                key="shelter_forgot_email",
+                max_chars=254
+            )
+
+            reset_submit = st.form_submit_button(
+                "Visszaállítási link küldése"
+            )
+
+        if reset_submit:
+            if not reset_email.strip():
+                st.warning("Add meg az e-mail-címedet.")
+            else:
+                try:
+                    request_shelter_password_reset(reset_email)
+                    st.success(
+                        "Ha az e-mail-címhez jóváhagyott "
+                        "menhelyi fiók tartozik, elküldtük "
+                        "a jelszó-visszaállítási linket."
+                    )
+                except Exception:
+                    st.error(
+                        "A kérés feldolgozása nem sikerült. "
+                        "Próbáld újra később."
+                    )
+
     with st.form('shelter_login_form'):
         email = st.text_input('Regisztrált e-mail-cím')
         password = st.text_input('Jelszó', type='password')
@@ -2664,6 +2777,52 @@ def expire_shelter_plus():
 # =====================================================
 
 def main():
+
+    shelter_reset_token = st.query_params.get("reset_shelter")
+
+    if shelter_reset_token:
+        st.header("🔑 Új menhelyi jelszó beállítása")
+        st.info("Az új jelszó legalább 12 karakter legyen.")
+
+        with st.form("shelter_new_password_form"):
+            new_password = st.text_input(
+                "Új jelszó",
+                type="password",
+                max_chars=128
+            )
+
+            confirm_password = st.text_input(
+                "Új jelszó megerősítése",
+                type="password",
+                max_chars=128
+            )
+
+            submitted = st.form_submit_button(
+                "Jelszó mentése"
+            )
+
+        if submitted:
+            if len(new_password) < 12:
+                st.error("A jelszó legalább 12 karakter legyen.")
+            elif new_password != confirm_password:
+                st.error("A két jelszó nem egyezik.")
+            else:
+                try:
+                    if reset_shelter_password(
+                        shelter_reset_token, new_password
+                    ):
+                        st.session_state.shelter_account_id = None
+                        st.success("A jelszó sikeresen megváltozott!")
+                    else:
+                        st.error("A link érvénytelen vagy lejárt.")
+                except Exception:
+                    st.error("A jelszó visszaállítása nem sikerült.")
+
+        if st.button("Vissza a belépéshez", key="shelter_reset_back"):
+            del st.query_params["reset_shelter"]
+            st.rerun()
+
+        return
 
     reset_token = st.query_params.get("reset_adopter")
 
