@@ -1982,14 +1982,55 @@ def update_adoption_application(application_id, new_status):
                         AND s.status = 'approved'
                         AND d.id = ap.dog_id
                   )
-                RETURNING ap.id
+                RETURNING ap.id,
+    (SELECT a.email
+     FROM public.adopter_accounts a
+     WHERE a.id = ap.adopter_account_id),
+    (SELECT d.name
+     FROM public.dogs d
+     WHERE d.id = ap.dog_id)
             """, (new_status, application_id, account_id))
 
             result = cursor.fetchone()
 
         conn.commit()
 
-    return result is not None
+    if result is None:
+        return False
+
+    _, recipient, dog_name = result
+
+    if new_status == "approved":
+        subject = "Mancspárosító - Jelentkezésed elfogadva"
+        body = (
+            "Kedves Gazdijelölt!\n\n"
+            f"Örömmel értesítünk, hogy a menhely elfogadta "
+            f"a(z) {dog_name} kutyára benyújtott jelentkezésedet.\n\n"
+            "Ez még nem jelent végleges örökbefogadást. "
+            "A további lépésekről egyeztess a menhellyel.\n\n"
+            "Üdvözlettel:\n"
+            "A Mancspárosító csapata"
+        )
+    else:
+        subject = "Mancspárosító - Jelentkezésed elbírálása"
+        body = (
+            "Kedves Gazdijelölt!\n\n"
+            f"Sajnálattal értesítünk, hogy a(z) {dog_name} "
+            "kutyára benyújtott jelentkezésedet a menhely "
+            "nem fogadta el.\n\n"
+            "Ne add fel! Sok szeretetre vágyó kutya "
+            "vár még gazdira a Mancspárosító oldalán.\n\n"
+            "Üdvözlettel:\n"
+            "A Mancspárosító csapata"
+        )
+
+    try:
+        if not send_email(recipient, subject, body):
+            print("A döntés mentve, az értesítés sikertelen.")
+    except Exception:
+        print("Hiba a döntési értesítés küldésekor.")
+
+    return True
 
 
 def render_shelter_applications():
