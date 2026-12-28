@@ -1626,10 +1626,118 @@ def render_adopter_profile():
         except Exception:
             st.error("Átmeneti rendszerhiba. Próbáld újra később.")
 
+def create_adoption_application(dog_id, message, consent):
+    account = st.session_state.get("adopter_account")
+
+    if not account or not consent:
+        return False
+
+    message = (message or "").strip()
+
+    if len(message) > 2000:
+        return False
+
+    with database_connection() as conn:
+        with conn.cursor() as cursor:
+            cursor.execute("""
+                INSERT INTO public.adoption_applications (
+                    adopter_account_id,
+                    dog_id,
+                    shelter_account_id,
+                    message,
+                    consent_at
+                )
+                SELECT
+                    a.id,
+                    d.id,
+                    s.id,
+                    %s,
+                    NOW()
+                FROM public.dogs d
+                JOIN public.shelter_accounts s
+                    ON s.id = d.shelter_account_id
+                JOIN public.adopter_accounts a
+                    ON a.id = %s
+                WHERE d.id = %s
+                    AND s.status = 'approved'
+                    AND a.status = 'active'
+                    AND a.email_verified = TRUE
+                ON CONFLICT DO NOTHING
+                RETURNING id
+            """, (message, account["id"], dog_id))
+
+            result = cursor.fetchone()
+
+        conn.commit()
+
+    return result is not None
+
+
+def render_adoption_form(dog):
+    account = st.session_state.get("adopter_account")
+    dog_id = dog.get("id")
+
+    if not account or not dog_id:
+        return
+
+    with st.expander("🐾 Szeretném örökbe fogadni"):
+        with st.form(
+            key=f"adoption_{account['id']}_{dog_id}",
+            clear_on_submit=True
+        ):
+            st.write(
+                f"Jelentkezés: {dog.get('name', '')}"
+            )
+
+            message = st.text_area(
+                "Üzenet a menhelynek (nem kötelező)",
+                max_chars=2000
+            )
+
+            consent = st.checkbox(
+                "Hozzájárulok, hogy a menhely megkapja "
+                "a nevemet, e-mail-címemet, "
+                "gazdijelölti profilomat és üzenetemet."
+            )
+
+            submitted = st.form_submit_button(
+                "📩 Jelentkezés elküldése"
+            )
+
+            if submitted:
+                if not consent:
+                    st.warning(
+                        "Kérjük, hagyd jóvá az adattovábbítást!"
+                    )
+                else:
+                    try:
+                        if create_adoption_application(
+                            dog_id, message, consent
+                        ):
+                            st.success(
+                                "Jelentkezésed sikeresen rögzítettük!"
+                            )
+                        else:
+                            st.warning(
+                                "Már van aktív jelentkezésed, "
+                                "vagy a kutya jelenleg nem elérhető."
+                            )
+                    except Exception:
+                        st.error(
+                            "A jelentkezés mentése nem sikerült. "
+                            "Próbáld újra később."
+                        )
+
+
 
 def render_adopter_matches():
     st.divider()
     st.subheader("🐾 Nekem ajánlott kutyák")
+
+    account = st.session_state.get("adopter_account")
+
+    if not account:
+        return
 
     try:
         profile = get_adopter_profile()
@@ -1642,12 +1750,17 @@ def render_adopter_matches():
             "A mentett profilod alapján keresünk hozzád illő kutyákat."
         )
 
+        matches_key = f"show_adopter_matches_{account['id']}"
+
         if st.button(
             "🐕 Mutasd a hozzám illő kutyákat!",
             key="adopter_matches",
             type="primary",
             use_container_width=True
         ):
+            st.session_state[matches_key] = True
+
+        if st.session_state.get(matches_key, False):
             dogs = get_all_dogs(approved_only=True)
 
             matches = find_matches(
@@ -1659,10 +1772,21 @@ def render_adopter_matches():
                 bool(profile[4])
             )
 
-            display_matches(matches)
+            if not matches:
+                st.warning("Sajnos nincs megfelelő kutyatalálat.")
+                return
+
+            st.success(f"🎉 {len(matches)} kutyát találtunk!")
+
+            for score, dog in matches:
+                render_dog_card(dog, score)
+                render_adoption_form(dog)
 
     except Exception:
         st.error("Az ajánlások betöltése jelenleg nem sikerült.")
+
+
+
         
 def render_adopter_login():
     st.header("🔑 Gazdijelölti bejelentkezés")
