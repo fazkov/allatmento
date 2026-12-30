@@ -497,7 +497,18 @@ def render_dog_card(dog, score):
                 st.warning("🐾 Érdemes megismerni!")
 
             st.write(f"**Méret:** {dog['size']}")
+            age = dog.get("age_months")
+            if age is not None:
+                years, months = divmod(int(age), 12)
+                st.write(f"**Életkor:** {years} év {months} hónap")
+            else:
+                st.write("**Életkor:** Nem ismert")
 
+            location = ", ".join(
+                part for part in [dog.get("city"), dog.get("county")]
+                if part
+            )
+            st.write(f"**Tartózkodási hely:** {location or 'Nincs megadva'}")
             st.write(
                 f"**Energiaszint:** "
                 f"{dog['energy_level']}/5"
