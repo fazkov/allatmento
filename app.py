@@ -297,7 +297,12 @@ def get_all_dogs(approved_only=False):
         THEN TRUE
         ELSE FALSE
     END AS is_plus,
-d.is_featured
+d.is_featured,
+d.age_months,
+d.city,
+d.county,
+d.latitude,
+d.longitude
 FROM dogs AS d
 LEFT JOIN shelter_accounts AS s
     ON d.shelter_account_id = s.id
@@ -315,22 +320,27 @@ ORDER BY d.id DESC
                 "id": d[0],
                 "name": d[1],
                 "size": d[2] or "Nincs megadva",
-                "energy_level": (
-                    d[3] if d[3] is not None else 3
-                ),
+                "energy_level": d[3] if d[3] is not None else 3,
                 "needs_garden": bool(d[4]),
                 "kid_friendly": bool(d[5]),
                 "experience_required": bool(d[6]),
                 "shelter_name": d[7] or "Nincs megadva",
+                
                 "shelter_contact": d[8] or "Nincs megadva",
-               "image_data": d[9],
-               "is_plus": bool(d[10]),
-               "is_featured": bool(d[11]) and bool(d[10])
+                "image_data": d[9],
+                "is_plus": bool(d[10]),
+                "is_featured": bool(d[11]) and bool(d[10]),
+                "age_months": d[12],
+                "city": d[13],
+                "county": d[14],
+                "latitude": d[15],
+                "longitude": d[16]
             })
         return dogs
-# =====================================================
+
+# ================================================
 # 8. PÁROSÍTÁSI RENDSZER
-# =====================================================
+# ================================================
 
 def calculate_match_score(
     dog,
@@ -1158,7 +1168,9 @@ def get_shelter_dogs(account_id):
             cursor.execute("""
                 SELECT d.id, d.name, d.size, d.energy_level,
                        d.needs_garden, d.kid_friendly, d.experience_required,
-                       d.shelter_name, d.shelter_contact, d.image_data
+                       d.shelter_name, d.shelter_contact, d.image_data,
+                       d.age_months, d.city, d.county,
+                       d.latitude, d.longitude
                 FROM dogs AS d
                 JOIN shelter_accounts AS s ON s.id = d.shelter_account_id
                 WHERE s.id = %s AND s.status = 'approved'
@@ -1167,29 +1179,41 @@ def get_shelter_dogs(account_id):
             return [dict(zip((
                 'id', 'name', 'size', 'energy_level', 'needs_garden',
                 'kid_friendly', 'experience_required', 'shelter_name',
-                'shelter_contact', 'image_data'), row)) for row in cursor.fetchall()]
+                'shelter_contact', 'image_data',
+                'age_months', 'city', 'county',
+                'latitude', 'longitude'), row)) for row in cursor.fetchall()]
 
 
-def save_shelter_dog(account_id, name, size, energy, garden, kids, exp, image_data):
+def save_shelter_dog(account_id, name, size, energy, garden, kids, exp,
+                     image_data, age_months=None, city=None, county=None,
+                     latitude=None, longitude=None):
     with database_connection() as conn:
         with conn.cursor() as cursor:
             cursor.execute("""
                 INSERT INTO dogs
                     (name, size, energy_level, needs_garden, kid_friendly,
                      experience_required, shelter_name, shelter_contact,
-                     image_data, shelter_account_id)
+                     image_data, shelter_account_id,
+                     age_months, city, county, latitude, longitude)
                 SELECT %s, %s, %s, %s, %s, %s,
                        s.shelter_name, COALESCE(NULLIF(s.phone, ''), s.email),
-                       %s, s.id
+                       %s, s.id,
+                       %s, %s, %s, %s, %s
                 FROM shelter_accounts AS s
                 WHERE s.id = %s AND s.status = 'approved'
                 RETURNING id
-            """, (name, size, energy, garden, kids, exp, image_data, account_id))
+            """, (
+                name, size, energy, garden, kids, exp,
+                image_data, age_months, city, county,
+                latitude, longitude, account_id
+            ))
             return cursor.fetchone() is not None
 
 
 def update_shelter_dog(account_id, dog_id, name, size, energy, garden, kids, exp,
-                       new_image_data=None):
+                       new_image_data=None, age_months=None, city=None,
+                       county=None, latitude=None, longitude=None,
+                       update_details=False):
     with database_connection() as conn:
         with conn.cursor() as cursor:
             cursor.execute("""
@@ -1197,14 +1221,26 @@ def update_shelter_dog(account_id, dog_id, name, size, energy, garden, kids, exp
                 SET name = %s, size = %s, energy_level = %s,
                     needs_garden = %s, kid_friendly = %s,
                     experience_required = %s,
-                    image_data = COALESCE(%s, d.image_data)
+                    image_data = COALESCE(%s, d.image_data),
+                    age_months = CASE WHEN %s THEN %s ELSE d.age_months END,
+                    city = CASE WHEN %s THEN %s ELSE d.city END,
+                    county = CASE WHEN %s THEN %s ELSE d.county END,
+                    latitude = CASE WHEN %s THEN %s ELSE d.latitude END,
+                    longitude = CASE WHEN %s THEN %s ELSE d.longitude END
                 WHERE d.id = %s AND d.shelter_account_id = %s
                   AND EXISTS (
                       SELECT 1 FROM shelter_accounts AS s
                       WHERE s.id = %s AND s.status = 'approved'
                   )
-            """, (name, size, energy, garden, kids, exp, new_image_data,
-                  dog_id, account_id, account_id))
+            """, (
+                name, size, energy, garden, kids, exp, new_image_data,
+                update_details, age_months,
+                update_details, city,
+                update_details, county,
+                update_details, latitude,
+                update_details, longitude,
+                dog_id, account_id, account_id
+            ))
             return cursor.rowcount == 1
 
 
@@ -2448,7 +2484,54 @@ def render_shelter_dog_management(account):
             energy = st.slider('Energiaszint', 1, 5, 3, key='shelter_new_energy')
             garden = st.checkbox('Kizárólag kertes házba költözhet', key='shelter_new_garden')
             kids = st.checkbox('Gyerekbarát', key='shelter_new_kids')
-            exp = st.checkbox('Tapasztalt gazdit igényel', key='shelter_new_exp')
+            exp = st.checkbox('Tapasztalt gazdit igényel', key='shelter_new_exp')            
+            age_unknown = st.checkbox(
+                'A kutya életkora nem ismert',
+                value=True,
+                key='shelter_new_age_unknown'
+            )
+            age_years = st.number_input(
+                'Becsült életkor (év)',
+                min_value=0, max_value=30, step=1,
+                key='shelter_new_age_years'
+            )
+            age_months_extra = st.number_input(
+                'Életkor (további hónapok)',
+                min_value=0, max_value=11, step=1,
+                key='shelter_new_age_months'
+            )
+            county = st.selectbox(
+                'Vármegye',
+                [
+                    'Nincs megadva',
+                    'Budapest',
+                    'Baranya',
+                    'Bács-Kiskun',
+                    'Békés',
+                    'Borsod-Abaúj-Zemplén',
+                    'Csongrád-Csanád',
+                    'Fejér',
+                    'Győr-Moson-Sopron',
+                    'Hajdú-Bihar',
+                    'Heves',
+                    'Jász-Nagykun-Szolnok',
+                    'Komárom-Esztergom',
+                    'Nógrád',
+                    'Pest',
+                    'Somogy',
+                    'Szabolcs-Szatmár-Bereg',
+                    'Tolna',
+                    'Vas',
+                    'Veszprém',
+                    'Zala'
+                ],
+                key='shelter_new_county'
+            )
+            city = st.text_input(
+                'A kutya tartózkodási helye (település)',
+                max_chars=100,
+                key='shelter_new_city'
+            )
             image_file = st.file_uploader('Kutya fotója', type=['jpg', 'jpeg', 'png'], key='shelter_new_image')
             submitted = st.form_submit_button('💾 Kutya mentése')
         if submitted:
@@ -2457,8 +2540,13 @@ def render_shelter_dog_management(account):
             else:
                 try:
                     image_data = process_image(image_file)
-                    if save_shelter_dog(account_id, name.strip(), size, energy,
-                                        garden, kids, exp, image_data):
+                    if save_shelter_dog(
+                        account_id, name.strip(), size, energy,
+                        garden, kids, exp, image_data,
+                        age_months=None if age_unknown else int(age_years * 12 + age_months_extra),
+                        city=city.strip() or None,
+                        county=None if county == 'Nincs megadva' else county
+                    ):
                         st.success('A kutya sikeresen elmentve!')
                         st.rerun()
                     else:
@@ -2496,7 +2584,61 @@ def render_shelter_dog_management(account):
                 kids = st.checkbox('Gyerekbarát', value=bool(dog['kid_friendly']),
                                    key=f'shelter_edit_kids_{dog_id}')
                 exp = st.checkbox('Tapasztalt gazdit igényel',
-                                  value=bool(dog['experience_required']), key=f'shelter_edit_exp_{dog_id}')
+                                  value=bool(dog['experience_required']), key=f'shelter_edit_exp_{dog_id}')                
+                current_age = dog.get('age_months')
+                age_unknown = st.checkbox(
+                    'A kutya életkora nem ismert',
+                    value=current_age is None,
+                    key=f'shelter_edit_age_unknown_{dog_id}'
+                )
+                age_years = st.number_input(
+                    'Becsült életkor (év)',
+                    min_value=0, max_value=30, step=1,
+                    value=int((current_age or 0) // 12),
+                    key=f'shelter_edit_age_years_{dog_id}'
+                )
+                age_months_extra = st.number_input(
+                    'Életkor (további hónapok)',
+                    min_value=0, max_value=11, step=1,
+                    value=int((current_age or 0) % 12),
+                    key=f'shelter_edit_age_months_{dog_id}'
+                )
+                counties = [
+                    'Nincs megadva',
+                    'Budapest',
+                    'Baranya',
+                    'Bács-Kiskun',
+                    'Békés',
+                    'Borsod-Abaúj-Zemplén',
+                    'Csongrád-Csanád',
+                    'Fejér',
+                    'Győr-Moson-Sopron',
+                    'Hajdú-Bihar',
+                    'Heves',
+                    'Jász-Nagykun-Szolnok',
+                    'Komárom-Esztergom',
+                    'Nógrád',
+                    'Pest',
+                    'Somogy',
+                    'Szabolcs-Szatmár-Bereg',
+                    'Tolna',
+                    'Vas',
+                    'Veszprém',
+                    'Zala'
+                ]
+                current_county = dog.get('county')
+                county = st.selectbox(
+                    'Vármegye',
+                    counties,
+                    index=counties.index(current_county) if current_county in counties else 0,
+                    key=f'shelter_edit_county_{dog_id}'
+                )
+                city = st.text_input(
+                    'A kutya tartózkodási helye (település)',
+                    value=dog.get('city') or '',
+                    max_chars=100,
+                    key=f'shelter_edit_city_{dog_id}'
+                )
                 new_image = st.file_uploader('Új fotó (nem kötelező; a régi megmarad)',
                                              type=['jpg', 'jpeg', 'png'],
                                              key=f'shelter_edit_image_{dog_id}')
@@ -2507,8 +2649,22 @@ def render_shelter_dog_management(account):
                 else:
                     try:
                         new_image_data = process_image(new_image)
-                        updated = update_shelter_dog(account_id, dog_id, name.strip(), size,
-                                                     energy, garden, kids, exp, new_image_data)
+                        new_city = city.strip() or None
+                        new_county = None if county == 'Nincs megadva' else county
+                        location_changed = (
+                            new_city != dog.get('city')
+                            or new_county != dog.get('county')
+                        )
+                        updated = update_shelter_dog(
+                            account_id, dog_id, name.strip(), size,
+                            energy, garden, kids, exp, new_image_data,
+                            age_months=None if age_unknown else int(age_years * 12 + age_months_extra),
+                            city=new_city,
+                            county=new_county,
+                            latitude=None if location_changed else dog.get('latitude'),
+                            longitude=None if location_changed else dog.get('longitude'),
+                            update_details=True
+                        )
                         if updated:
                             st.success('A kutya adatai frissültek.')
                             st.rerun()
