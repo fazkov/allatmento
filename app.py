@@ -609,7 +609,55 @@ def render_live_search():
             "Tapasztalt kutyatartó vagyok",
             key="live_exp"
         )
+    st.markdown("### További keresési feltételek (opcionális)")
 
+    age_filter = st.selectbox(
+        "Kutya életkora",
+        [
+            "Bármilyen életkor",
+            "Kölyök (1 év alatt)",
+            "Fiatal (1–3 év)",
+            "Felnőtt (3–8 év)",
+            "Idős (8 éves kortól)",
+            "Nem ismert"
+        ],
+        key="search_age_filter"
+    )
+
+    county_filter = st.selectbox(
+        "Vármegye",
+        [
+            "Összes vármegye",
+            "Budapest",
+            "Baranya",
+            "Bács-Kiskun",
+            "Békés",
+            "Borsod-Abaúj-Zemplén",
+            "Csongrád-Csanád",
+            "Fejér",
+            "Győr-Moson-Sopron",
+            "Hajdú-Bihar",
+            "Heves",
+            "Jász-Nagykun-Szolnok",
+            "Komárom-Esztergom",
+            "Nógrád",
+            "Pest",
+            "Somogy",
+            "Szabolcs-Szatmár-Bereg",
+            "Tolna",
+            "Vas",
+            "Veszprém",
+            "Zala"
+        ],
+        key="search_county_filter"
+    )
+
+    city_filter = st.text_input(
+        "Település",
+        placeholder="Pl. Székesfehérvár",
+        max_chars=100,
+        key="search_city_filter"
+    )
     if st.button(
         "🔍 Hozzám illő kutyák keresése",
         type="primary",
@@ -627,7 +675,46 @@ def render_live_search():
                 )
 
                 return
+            filtered_dogs = []
 
+            for dog in dogs:
+                age = dog.get("age_months")
+
+                if age_filter == "Nem ismert":
+                    if age is not None:
+                        continue
+
+                elif age_filter != "Bármilyen életkor":
+                    if age is None:
+                        continue
+
+                    if age_filter.startswith("Kölyök") and not (0 <= age < 12):
+                        continue
+
+                    if age_filter.startswith("Fiatal") and not (12 <= age < 36):
+                        continue
+
+                    if age_filter.startswith("Felnőtt") and not (36 <= age < 96):
+                        continue
+
+                    if age_filter.startswith("Idős") and age < 96:
+                        continue
+
+                if county_filter != "Összes vármegye":
+                    if dog.get("county") != county_filter:
+                        continue
+
+                if city_filter.strip():
+                    if city_filter.strip().casefold() not in (dog.get("city") or "").casefold():
+                        continue
+
+                filtered_dogs.append(dog)
+
+            dogs = filtered_dogs
+
+            if not dogs:
+                st.info("A megadott szűrési feltételeknek nincs megfelelő kutya.")
+                return
             matches = find_matches(
                 dogs,
                 app_housing,
