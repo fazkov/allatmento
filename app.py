@@ -2332,7 +2332,7 @@ def render_shelter_registration():
     if st.session_state.pop("shelter_registration_success", False):
         for key in list(st.session_state.keys()):
             if key.startswith("shelter_reg_"):
-                del st.session_state[key]
+                st.session_state[key] = ""
         st.success("Jelentkezés rögzítve. A fiók jóváhagyásra vár.")
 
     st.header('🐾 Menhelyi regisztráció')
