@@ -3044,8 +3044,10 @@ def render_shelter_approvals():
             st.write(f'Székhely: {registered_address or "Nincs megadva"}')
             st.write(f'Számlázási cím: {billing_address or "Nincs megadva"}')
             st.caption(f'Jelentkezés: {created:%Y-%m-%d %H:%M}')
-            decision = st.radio('Döntés', ['Még nem döntöttem', 'Jóváhagyás', 'Elutasítás'], key=f'decision_{account_id}')
-            if st.button('Döntés mentése', key=f'save_decision_{account_id}'):
+            with st.form(key=f'approval_form_{account_id}'):
+                decision = st.radio('Döntés', ['Még nem döntöttem', 'Jóváhagyás', 'Elutasítás'], key=f'decision_{account_id}')
+                submitted = st.form_submit_button('Döntés mentése')
+            if submitted:
                 if not st.session_state.get('admin_logged_in', False):
                     st.error('Nincs tulajdonosi jogosultság.')
                     return
