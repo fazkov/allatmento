@@ -3019,7 +3019,9 @@ def render_shelter_approvals():
         with database_connection() as conn:
             with conn.cursor() as cursor:
                 cursor.execute("""
-                    SELECT id, shelter_name, contact_name, email, phone, created_at
+                    SELECT id, shelter_name, contact_name, email, phone, created_at,
+       legal_name, tax_number, registration_number,
+       registered_address, billing_address
                     FROM shelter_accounts WHERE status = 'pending'
                     ORDER BY created_at ASC
                 """)
@@ -3029,12 +3031,18 @@ def render_shelter_approvals():
         return
     if not pending:
         st.info('Jelenleg nincs jóváhagyásra váró menhely.')
-    for account_id, shelter, contact, email, phone, created in pending:
+    for account_id, shelter, contact, email, phone, created, legal_name, tax_number, registration_number, registered_address, billing_address in pending:
         with st.container(border=True):
             st.subheader(shelter)
             st.write(f'Kapcsolattartó: {contact}')
             st.write(f'E-mail: {email}')
             st.write(f'Telefon: {phone or "Nincs megadva"}')
+            st.markdown("**Hivatalos szervezeti és számlázási adatok**")
+            st.write(f'Hivatalos szervezeti név: {legal_name or "Nincs megadva"}')
+            st.write(f'Adószám: {tax_number or "Nincs megadva"}')
+            st.write(f'Nyilvántartási szám: {registration_number or "Nincs megadva"}')
+            st.write(f'Székhely: {registered_address or "Nincs megadva"}')
+            st.write(f'Számlázási cím: {billing_address or "Nincs megadva"}')
             st.caption(f'Jelentkezés: {created:%Y-%m-%d %H:%M}')
             decision = st.radio('Döntés', ['Még nem döntöttem', 'Jóváhagyás', 'Elutasítás'], key=f'decision_{account_id}')
             if st.button('Döntés mentése', key=f'save_decision_{account_id}'):
