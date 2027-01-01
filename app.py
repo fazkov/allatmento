@@ -13,7 +13,10 @@ from email.message import EmailMessage
 from contextlib import contextmanager
 import secrets
 from datetime import datetime, timezone
-
+import math
+import json
+import urllib.request
+import urllib.parse
 
 # =====================================================
 # 1. OLDALBEÁLLÍTÁSOK
@@ -24,6 +27,34 @@ st.set_page_config(
     page_icon="🐶",
     layout="wide"
 )
+
+
+# FÖLDRAJZI TÁVOLSÁG SZÁMÍTÁSA
+
+def calculate_distance(lat1, lon1, lat2, lon2):
+    if any(v is None for v in (lat1, lon1, lat2, lon2)):
+        return None
+
+    radius = 6371.0
+
+    lat1, lon1, lat2, lon2 = map(
+        math.radians,
+        map(float, (lat1, lon1, lat2, lon2))
+    )
+
+    dlat = lat2 - lat1
+    dlon = lon2 - lon1
+
+    a = (
+        math.sin(dlat / 2) ** 2
+        + math.cos(lat1) * math.cos(lat2)
+        * math.sin(dlon / 2) ** 2
+    )
+
+    return 2 * radius * math.asin(
+        math.sqrt(min(1.0, max(0.0, a)))
+    )
+
 
 MAX_IMAGE_SIZE = 5 * 1024 * 1024
 
