@@ -1472,16 +1472,36 @@ def change_shelter_password(account_id, old_password, new_password):
 
             conn.commit()
             return cursor.rowcount == 1
-def register_shelter(shelter, contact, email, phone, password):
+def register_shelter(
+    shelter, contact, email, phone, password,
+    legal_name=None,
+    tax_number=None,
+    registration_number=None,
+    registered_address=None,
+    billing_address=None
+):
     with database_connection() as conn:
         with conn.cursor() as cursor:
             cursor.execute("""
-                INSERT INTO shelter_accounts
-                    (shelter_name, contact_name, email, phone, password_hash)
-                VALUES (%s, %s, %s, %s, %s)
+                INSERT INTO public.shelter_accounts
+                    (shelter_name, contact_name, email,
+                     phone, password_hash, legal_name,
+                     tax_number, registration_number,
+                     registered_address, billing_address)
+                VALUES (%s, %s, %s, %s, %s,
+                        %s, %s, %s, %s, %s)
                 ON CONFLICT (email) DO NOTHING
                 RETURNING id
-            """, (shelter, contact, email, phone or None, hash_shelter_password(password)))
+            """, (
+                shelter, contact, email,
+                phone or None,
+                hash_shelter_password(password),
+                legal_name,
+                tax_number,
+                registration_number,
+                registered_address,
+                billing_address
+            ))
             return cursor.fetchone() is not None
 
 def register_adopter(full_name, email, password):
@@ -2316,6 +2336,12 @@ def render_shelter_registration():
         contact = st.text_input('Kapcsolattartó neve *', max_chars=200)
         email = st.text_input('E-mail-cím *', max_chars=254)
         phone = st.text_input('Telefonszám (nem kötelező)', max_chars=50)
+        st.markdown("### Hivatalos szervezeti és számlázási adatok")
+        legal_name = st.text_input("Hivatalos szervezeti név *", max_chars=200)
+        tax_number = st.text_input("Adószám *", max_chars=20)
+        registration_number = st.text_input("Nyilvántartási szám *", max_chars=50)
+        registered_address = st.text_input("Székhely *", max_chars=300)
+        billing_address = st.text_input("Számlázási cím (ha eltér a székhelytől)", max_chars=300)
         password = st.text_input('Jelszó (legalább 12 karakter) *', type='password')
         confirm = st.text_input('Jelszó megerősítése *', type='password')
         submit = st.form_submit_button('Jelentkezés elküldése')
@@ -2323,11 +2349,33 @@ def render_shelter_registration():
         email = email.strip().lower()
         if not shelter.strip() or not contact.strip() or not re.fullmatch(r'[^\s@]+@[^\s@]+\.[^\s@]+', email):
             st.error('Add meg a szervezet nevét, a kapcsolattartót és egy érvényes e-mail-címet.')
+        elif not all([
+            legal_name.strip(),
+            tax_number.strip(),
+            registration_number.strip(),
+            registered_address.strip()
+        ]):
+            st.error("Minden kötelező szervezeti adatot adj meg!")
+        elif not re.fullmatch(r"[0-9]{8}-[0-9]-[0-9]{2}", tax_number.strip()):
+            st.error("Az adószám formátuma: 12345678-1-12.")
+
         elif len(password) < 12 or password != confirm:
             st.error('A jelszavaknak egyezniük kell, és legalább 12 karakter hosszúnak kell lenniük.')
         else:
             try:
-                created = register_shelter(shelter.strip(), contact.strip(), email, phone.strip(), password)
+                
+                created = register_shelter(
+                    shelter.strip(),
+                    contact.strip(),
+                    email,
+                    phone.strip(),
+                    password,
+                    legal_name=legal_name.strip(),
+                    tax_number=tax_number.strip(),
+                    registration_number=registration_number.strip(),
+                    registered_address=registered_address.strip(),
+                    billing_address=billing_address.strip() or registered_address.strip()
+                )
                 if created:
                     st.success('Jelentkezés rögzítve. A fiók jóváhagyásra vár.')
 
