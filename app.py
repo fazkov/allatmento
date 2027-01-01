@@ -2329,21 +2329,27 @@ def render_adopter_registration():
                 
                 
 def render_shelter_registration():
+    if st.session_state.pop("shelter_registration_success", False):
+        for key in list(st.session_state.keys()):
+            if key.startswith("shelter_reg_"):
+                del st.session_state[key]
+        st.success("Jelentkezés rögzítve. A fiók jóváhagyásra vár.")
+
     st.header('🐾 Menhelyi regisztráció')
     st.info('A fiók csak a központi admin jóváhagyása után használható.')
     with st.form('shelter_registration_form', clear_on_submit=False):
-        shelter = st.text_input('Menhely vagy szervezet neve *', max_chars=200)
-        contact = st.text_input('Kapcsolattartó neve *', max_chars=200)
-        email = st.text_input('E-mail-cím *', max_chars=254)
-        phone = st.text_input('Telefonszám (nem kötelező)', max_chars=50)
+        shelter = st.text_input('Menhely vagy szervezet neve *', max_chars=200, key="shelter_reg_name")
+        contact = st.text_input('Kapcsolattartó neve *', max_chars=200, key="shelter_reg_contact")
+        email = st.text_input('E-mail-cím *', max_chars=254, key="shelter_reg_email")
+        phone = st.text_input('Telefonszám (nem kötelező)', max_chars=50, key="shelter_reg_phone")
         st.markdown("### Hivatalos szervezeti és számlázási adatok")
-        legal_name = st.text_input("Hivatalos szervezeti név *", max_chars=200)
-        tax_number = st.text_input("Adószám *", max_chars=20)
-        registration_number = st.text_input("Nyilvántartási szám *", max_chars=50)
-        registered_address = st.text_input("Székhely *", max_chars=300)
-        billing_address = st.text_input("Számlázási cím (ha eltér a székhelytől)", max_chars=300)
-        password = st.text_input('Jelszó (legalább 12 karakter) *', type='password')
-        confirm = st.text_input('Jelszó megerősítése *', type='password')
+        legal_name = st.text_input("Hivatalos szervezeti név *", max_chars=200, key="shelter_reg_legal_name")
+        tax_number = st.text_input("Adószám *", max_chars=20, key="shelter_reg_tax")
+        registration_number = st.text_input("Nyilvántartási szám *", max_chars=50, key="shelter_reg_number")
+        registered_address = st.text_input("Székhely *", max_chars=300, key="shelter_reg_address")
+        billing_address = st.text_input("Számlázási cím (ha eltér a székhelytől)", max_chars=300, key="shelter_reg_billing")
+        password = st.text_input('Jelszó (legalább 12 karakter) *', type='password', key="shelter_reg_password")
+        confirm = st.text_input('Jelszó megerősítése *', type='password', key="shelter_reg_confirm")
         submit = st.form_submit_button('Jelentkezés elküldése')
     if submit:
         email = email.strip().lower()
@@ -2400,6 +2406,8 @@ def render_shelter_registration():
                         "Üdvözlettel:\n"
                         "A Mancspárosító csapata"
                     )
+                    st.session_state["shelter_registration_success"] = True
+                    st.rerun()
                 else:
                     st.warning('Ezzel az e-mail-címmel már létezik jelentkezés.')
             except Exception:
