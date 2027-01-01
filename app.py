@@ -2331,7 +2331,7 @@ def render_adopter_registration():
 def render_shelter_registration():
     st.header('🐾 Menhelyi regisztráció')
     st.info('A fiók csak a központi admin jóváhagyása után használható.')
-    with st.form('shelter_registration_form', clear_on_submit=True):
+    with st.form('shelter_registration_form', clear_on_submit=False):
         shelter = st.text_input('Menhely vagy szervezet neve *', max_chars=200)
         contact = st.text_input('Kapcsolattartó neve *', max_chars=200)
         email = st.text_input('E-mail-cím *', max_chars=254)
