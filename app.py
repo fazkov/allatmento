@@ -1036,7 +1036,13 @@ def render_admin_tab():
                         s.shelter_name,
                         p.amount_total / 100.0,
                         p.created_at,
-                        p.invoice_status
+                        p.invoice_status,
+                        s.legal_name,
+                        s.tax_number,
+                        s.registration_number,
+                        s.registered_address,
+                        s.billing_address,
+                        s.email
                     FROM public.stripe_payments p
                     JOIN public.shelter_accounts s
                         ON s.id = p.account_id
@@ -1055,7 +1061,13 @@ def render_admin_tab():
                         "Menhely": row[0],
                         "Összeg (Ft)": float(row[1]),
                         "Fizetés időpontja": row[2],
-                        "Állapot": "Számlázásra vár"
+                        "Állapot": "Számlázásra vár",
+                        "Hivatalos szervezeti név": row[4],
+                        "Adószám": row[5],
+                        "Nyilvántartási szám": row[6],
+                        "Székhely": row[7],
+                        "Számlázási cím": row[8],
+                        "E-mail": row[9]
                     }
                     for row in pending_invoices
                 ],
