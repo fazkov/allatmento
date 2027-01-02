@@ -1025,7 +1025,49 @@ def render_admin_tab():
             st.session_state.admin_logged_in = False
             st.session_state.pop("owner_auth_fingerprint", None)
             st.rerun()
+    st.divider()
+    st.subheader("🧾 Számlázásra váró fizetések")
 
+    try:
+        with database_connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute("""
+                    SELECT
+                        s.shelter_name,
+                        p.amount_total / 100.0,
+                        p.created_at,
+                        p.invoice_status
+                    FROM public.stripe_payments p
+                    JOIN public.shelter_accounts s
+                        ON s.id = p.account_id
+                    WHERE p.invoice_status = 'pending'
+                      AND starts_with(
+                          p.checkout_session_id, 'cs_live_'
+                      )
+                    ORDER BY p.created_at DESC
+                """)
+                pending_invoices = cur.fetchall()
+
+        if pending_invoices:
+            st.dataframe(
+                [
+                    {
+                        "Menhely": row[0],
+                        "Összeg (Ft)": float(row[1]),
+                        "Fizetés időpontja": row[2],
+                        "Állapot": "Számlázásra vár"
+                    }
+                    for row in pending_invoices
+                ],
+                use_container_width=True
+            )
+        else:
+            st.info("Nincs számlázásra váró fizetés.")
+
+    except Exception:
+        st.error("A fizetések listája nem tölthető be.")
+
+    st.divider()
     st.subheader(
         "➕ Új kutya felvétele"
     )
