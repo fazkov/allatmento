@@ -1042,7 +1042,8 @@ def render_admin_tab():
                         s.registration_number,
                         s.registered_address,
                         s.billing_address,
-                        s.email
+                        s.email,
+                    p.checkout_session_id
                     FROM public.stripe_payments p
                     JOIN public.shelter_accounts s
                         ON s.id = p.account_id
@@ -1073,6 +1074,54 @@ def render_admin_tab():
                 ],
                 use_container_width=True
             )
+            st.subheader("Számla rögzítése")
+
+            for payment in pending_invoices:
+                session_id = payment[10]
+
+                with st.expander(
+                    f"{payment[0]} – {payment[1]:.0f} Ft – {payment[2]}"
+                ):
+                    with st.form(key=f"invoice_form_{session_id}"):
+                        invoice_number = st.text_input(
+                            "Kiállított számla sorszáma"
+                        )
+
+                        submitted = st.form_submit_button(
+                            "Számlázva"
+                        )
+
+                    if submitted:
+                        if not invoice_number.strip():
+                            st.warning("Add meg a számlaszámot!")
+                        else:
+                            try:
+                                with database_connection() as conn:
+                                    with conn.cursor() as cur:
+                                        cur.execute("""
+                                            UPDATE public.stripe_payments
+                                            SET invoice_status = 'invoiced',
+                                                invoice_number = %s,
+                                                invoiced_at = NOW()
+                                            WHERE checkout_session_id = %s
+                                              AND invoice_status = 'pending'
+                                              AND starts_with(
+                                                  checkout_session_id,
+                                                  'cs_live_'
+                                              )
+                                        """, (
+                                            invoice_number.strip(),
+                                            session_id
+                                        ))
+                                        updated = cur.rowcount
+                                    conn.commit()
+
+                                if updated == 1:
+                                    st.rerun()
+                                else:
+                                    st.warning("A fizetés már nem vár számlázásra.")
+                            except Exception:
+                                st.error("A számla rögzítése sikertelen. Ellenőrizd a számlaszámot.")
         else:
             st.info("Nincs számlázásra váró fizetés.")
 
